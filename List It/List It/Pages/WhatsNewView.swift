@@ -10,33 +10,41 @@ import SwiftUI
 struct WhatsNewView: View {
     @Environment(\.dismiss) var dismiss
     @AppStorage("appAppearance") private var appearance: AppAppearance = .device
-    @AppStorage("lastSeenWhatsNewVersion") private var lastSeenVersion: Int = 0
-    var currentVersion: Int
     private let features: [WhatsNewFeature] = [
         WhatsNewFeature(
-            icon: "calendar.badge.clock",
-            title: "Scheduled Tasks",
-            description: "See every scheduled Task in one place. Browse by month, pick a day, and jump back to today anytime. Find it in the menu on the home screen."
+            icon: "apple.intelligence",
+            title: "AI Features",
+            description: "Supercharge your workflow with intelligent suggestions and smart tools. Requires iPhone 15 Pro or later with iOS 18.1 or later."
         ),
         WhatsNewFeature(
-            icon: "bell.badge",
-            title: "Separate Reminders",
-            description: "Due dates and alerts are now independent. Set a final deadline for your task while picking a completely different time to receive your alert notification."
+            icon: "list.bullet.rectangle",
+            title: "Refreshed Lists",
+            description: "Enjoy a cleaner, more modern design for all your Lists, making it easier to stay organized at a glance."
         ),
         WhatsNewFeature(
-            icon: "arrow.uturn.backward",
-            title: "Completion Undo",
-            description: "Accidentally checked off a task? You can now reverse and restore any tasks completed today directly from the completed list."
+            icon: "folder.badge.gearshape",
+            title: "Updated Collections & New View",
+            description: "Collections feature a fresh new look along with a brand-new viewing style to browse your items your way."
         ),
         WhatsNewFeature(
-            icon: "rectangle.grid.1x2",
-            title: "Redesigned Completed View",
-            description: "Enjoy a beautiful, minimal, and architectural archive feed."
+            icon: "text.alignleft",
+            title: "Markdown Support",
+            description: "Format your task and note descriptions with Markdown for bold text, headers, lists, and more."
         ),
         WhatsNewFeature(
-            icon: "list.bullet",
-            title: "Interactive Default Lists",
-            description: "All tasks appearing in your smart default lists are now fully interactive. Simply tap on any task to instantly open its details and update its properties."
+            icon: "calendar.badge.plus",
+            title: "Add Tasks to Calendar",
+            description: "Send any task straight to your calendar so your schedule and to-dos stay effortlessly in sync."
+        ),
+        WhatsNewFeature(
+            icon: "square.and.arrow.up",
+            title: "Share Notes",
+            description: "Easily export and share your notes with friends, family, or colleagues right from the note view."
+        ),
+        WhatsNewFeature(
+            icon: "sparkles",
+            title: "Overall UI Improvements",
+            description: "Experience smoother animations, refined layouts, and subtle visual polish across the entire app."
         )
     ]
     
@@ -58,17 +66,11 @@ struct WhatsNewView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Dismiss") {
+                    Button {
                         dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
                     }
-                    .fontWeight(.semibold)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
-                        lastSeenVersion = currentVersion
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
                 }
             }
             .navigationTitle("What's new")
@@ -97,5 +99,5 @@ struct WhatsNewView: View {
 }
 
 #Preview {
-    WhatsNewView(currentVersion: 1)
+    WhatsNewView()
 }

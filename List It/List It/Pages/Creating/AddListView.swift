@@ -53,8 +53,12 @@ struct AddListView: View {
             .navigationBarTitleDisplayMode(.inline)
             .background(appearance.backgroundColor ?? Color(.systemGroupedBackground))
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Dismiss") { dismiss() }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { createList() }

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import EventKit
 
 struct AllListsView: View {
     @Environment(Supabase.self) var db
@@ -23,25 +24,20 @@ struct AllListsView: View {
     @State private var currentSort: SortOption = .oldest
     @State var columns = [
         GridItem(.flexible(), spacing: 3),
-        GridItem(.flexible(), spacing: 3),
         GridItem(.flexible(), spacing: 3)
     ]
     @State private var selectedQuickAction: QuickAction?
     var filteredLists: [List] {
         db.getFilteredLists(query: searchText, sort: currentSort)
     }
-    
     private var alertTitle: String {
         alertMode == .delete ? "Delete List?" : db.alertTitle
     }
-    
     private var alertMessage: String {
         alertMode == .delete ? "This action cannot be undone." : db.alertMessage
     }
     @AppStorage("listDisplayStyle") private var displayStyle: ListDisplayStyle = .card
-    @AppStorage("lastSeenWhatsNewVersion") private var lastSeenVersion: Int = 0
     @AppStorage("appAppearance") private var appearance: AppAppearance = .device
-    @State var currentVersion: Int = 5
     
     var body: some View {
         NavigationStack {
@@ -52,7 +48,7 @@ struct AllListsView: View {
                 PinnedListView(viewingList: $viewingList, showUpdateListView: $showUpdateListView, selectedListToDelete: $selectedListToDelete, selectedListToUpdate: $selectedListToUpdate, alertMode: $alertMode, showAlert: $showAlert, searchText: $searchText)
                     .padding(.horizontal)
                 
-                ListInfoSection(showAddListView: $showAddListView, currentSort: $currentSort, showWhatsNewView: $showWhatsNewView, currentVersion: currentVersion)
+                ListInfoSection(showAddListView: $showAddListView, currentSort: $currentSort, showWhatsNewView: $showWhatsNewView)
                     .padding(.horizontal)
                 
                 Rectangle()
@@ -63,41 +59,8 @@ struct AllListsView: View {
                     .padding(.horizontal)
                 
                 mainContentGroup
-                
-                //                Group {
-                //                    if filteredLists.isEmpty {
-                //                        ScrollView {
-                //                            ContentUnavailableView {
-                //                                Label("No Lists", systemImage: "checklist")
-                //                            } description: {
-                //                                Text("Create a List to start organising your tasks and notes.")
-                //                            } actions: {
-                //                                Button {
-                //                                    showAddListView = true
-                //                                } label: {
-                //                                    HStack {
-                //                                        Image(systemName: "plus")
-                //                                        Text("Create List")
-                //                                    }
-                //                                }
-                //                                .buttonStyle(.borderedProminent)
-                //                            }
-                //                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                //                        }
-                //                    } else {
-                //                        switch displayStyle {
-                //                        case .card:
-                //                            ScrollView {
-                //                                cardGrid
-                //                            }
-                //                            .padding(.horizontal)
-                //                        case .list:
-                //                            rowList
-                //                        }
-                //                    }
-                //                }
             }
-            .navigationTitle("Welcome Back 👋")
+            .navigationTitle("Lists")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 requestNotificationPermission()
@@ -105,6 +68,9 @@ struct AllListsView: View {
             .background(appearance.backgroundColor ?? Color(.systemGroupedBackground))
             .searchable(text: $searchText, placement: .toolbar, prompt: "Search List")
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    taskStatusTitle
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         // Settings
@@ -171,6 +137,18 @@ struct AllListsView: View {
                         Image(systemName: "line.3.horizontal.decrease.circle")
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort Lists", selection: $currentSort) {
+                            Label("Oldest", systemImage: "calendar").tag(SortOption.oldest)
+                            Label("Newest", systemImage: "calendar.badge.plus").tag(SortOption.newest)
+                            Label("A-Z", systemImage: "textformat.characters").tag(SortOption.alphabeticalAZ)
+                            Label("Z-A", systemImage: "textformat.characters").tag(SortOption.alphabeticalZA)
+                        }
+                    } label: {
+                        Label("Sort", systemImage: "arrow.up.arrow.down.circle")
+                    }
+                }
             }
             .alert(alertTitle, isPresented: $showAlert) {
                 if alertMode == .delete {
@@ -220,9 +198,8 @@ struct AllListsView: View {
                     .interactiveDismissDisabled()
             }
             .sheet(isPresented: $showWhatsNewView) {
-                WhatsNewView(currentVersion: currentVersion)
-                    .presentationDetents([.medium])
-                    .interactiveDismissDisabled()
+                WhatsNewView()
+                    .presentationDetents([.medium, .large])
             }
         }
     }
@@ -358,6 +335,85 @@ struct AllListsView: View {
         .scrollContentBackground(.hidden)
     }
     
+    // MARK: - Task status in the navigation bar
+    private struct TaskStatusSummary {
+        let text: String
+        let icon: String
+        let color: Color
+        /// Where tapping the title goes. nil when there is nothing to open.
+        let destination: QuickAction?
+    }
+    
+    /// The most urgent thing to know, in as few words as fit in a title: how
+    /// many tasks are overdue, else how many are due today, else that nothing
+    /// is. The wording never changes length much, which a task's own title
+    /// would. "Overdue" means the due day has passed, as on the Overdue screen.
+    private var taskStatus: TaskStatusSummary {
+        let calendar = Calendar.current
+        let startOfToday = calendar.startOfDay(for: Date())
+        let openTasks = db.tasks.filter { !$0.isCompleted && !$0.isDeleted }
+        
+        let overdue = openTasks.filter { task in
+            guard let due = task.dueDate else { return false }
+            return calendar.startOfDay(for: due) < startOfToday
+        }.count
+        
+        if overdue > 0 {
+            return TaskStatusSummary(
+                text: "\(overdue) \(overdue == 1 ? "task" : "tasks") overdue",
+                icon: "exclamationmark.circle.fill",
+                color: .red,
+                destination: .overdue
+            )
+        }
+        
+        let dueToday = openTasks.filter { task in
+            guard let due = task.dueDate else { return false }
+            return calendar.isDateInToday(due)
+        }.count
+        
+        if dueToday > 0 {
+            return TaskStatusSummary(
+                text: "\(dueToday) \(dueToday == 1 ? "task" : "tasks") due today",
+                icon: "sun.max.fill",
+                color: .orange,
+                destination: .today
+            )
+        }
+        
+        return TaskStatusSummary(
+            text: "All caught up",
+            icon: "checkmark.circle.fill",
+            color: .green,
+            destination: nil
+        )
+    }
+    
+    // Tapping the title opens the screen that lists what it is counting.
+    @ViewBuilder
+    private var taskStatusTitle: some View {
+        let status = taskStatus
+        let label = HStack(spacing: 6) {
+            Image(systemName: status.icon)
+                .foregroundStyle(status.color)
+            
+            Text(status.text)
+                .font(.headline)
+        }
+        
+        if let destination = status.destination {
+            Button {
+                selectedQuickAction = destination
+            } label: {
+                label
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens these tasks")
+        } else {
+            label
+        }
+    }
+    
     // MARK: - Delete List
     func performDelete() {
         guard let listToDelete = selectedListToDelete else {
@@ -379,7 +435,7 @@ struct AllListsView: View {
         }
     }
     
-    // MARK: - Requesting notification
+    // MARK: - Requesting Permissions
     func requestNotificationPermission() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
             if let error = error {
@@ -390,180 +446,131 @@ struct AllListsView: View {
     }
 }
 
-// MARK: - Lists view (Card)
+// MARK: - Lists view (card)
 struct ListView: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(Supabase.self) private var db
     var list: List
-    private let cornerRadius: CGFloat = 10
-    private var isDark: Bool {
-        colorScheme == .dark
-    }
-    private var cardShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: cornerRadius,
-            style: .continuous
+    private let cornerRadius: CGFloat = 12
+    private var metrics: ListMetrics {
+        ListMetrics(
+            list: list,
+            collections: db.collections,
+            tasks: db.tasks,
+            notes: db.notes
         )
     }
     
     var body: some View {
-        VStack {
-            ListInfo(
-                list: list,
-                isPinnedList: false,
-                isRowView: false
-            )
-            .padding(.horizontal)
-        }
-        .frame(width: 120, height: 70)
-        .background {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    // Base surface
-                    cardShape.fill(
-                        isDark
-                        ? Color(.secondarySystemGroupedBackground)
-                        : .white
-                    )
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                ListCardTitle(name: list.listName)
+                    .padding(.vertical, 12)
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 12)
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+            
+            LedgerStrip(color: list.bgColor) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(metrics.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     
-                    // Outer wave
-                    WaveShape(
-                        depth: geometry.size.width * 0.52,
-                        curvature: 18
-                    )
-                    .fill(list.bgColor.opacity(0.14))
-                    
-                    // Middle wave
-                    WaveShape(
-                        depth: geometry.size.width * 0.40,
-                        curvature: 15
-                    )
-                    .fill(list.bgColor.opacity(0.14))
-                    
-                    // Inner wave
-                    WaveShape(
-                        depth: geometry.size.width * 0.28,
-                        curvature: 12
-                    )
-                    .fill(list.bgColor.opacity(0.14))
+                    if metrics.tasks > 0 {
+                        Text("\(metrics.done) of \(metrics.tasks) tasks done")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.primary)
+                        
+                        LedgerProgress(fraction: metrics.fraction, color: list.bgColor)
+                    }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
             }
         }
-        .clipShape(cardShape)
-        .shadow(color: .black.opacity(0.12), radius: 8, x: 0, y: 3)
-    }
-}
-
-// MARK: - Wave design for Lists
-struct WaveShape: Shape {
-    var depth: CGFloat
-    var curvature: CGFloat
-    
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        
-        let x = min(depth, rect.width)
-        
-        path.move(to: .zero)
-        path.addLine(to: CGPoint(x: x, y: 0))
-        
-        path.addCurve(
-            to: CGPoint(x: x, y: rect.height),
-            control1: CGPoint(
-                x: x + curvature,
-                y: rect.height * 0.30
-            ),
-            control2: CGPoint(
-                x: x - curvature,
-                y: rect.height * 0.70
-            )
+        .listCardSurface(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+            color: list.bgColor
         )
-        
-        path.addLine(
-            to: CGPoint(x: 0, y: rect.height)
-        )
-        path.closeSubpath()
-        
-        return path
+        .accessibilityElement(children: .combine)
     }
 }
 
 // MARK: - Lists view (row)
 struct ListRowView: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(Supabase.self) private var db
     var list: List
-    private let cornerRadius: CGFloat = 17
-    private var cardShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: cornerRadius,
-            style: .continuous
+    private let cornerRadius: CGFloat = 14
+    private var metrics: ListMetrics {
+        ListMetrics(
+            list: list,
+            collections: db.collections,
+            tasks: db.tasks,
+            notes: db.notes
         )
-    }
-    private var isDark: Bool {
-        colorScheme == .dark
     }
     
     var body: some View {
-        HStack(spacing: 14) {
-            ListInfo(
-                list: list,
-                isPinnedList: false,
-                isRowView: true
-            )
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                ListCardTitle(name: list.listName)
+                    .padding(.vertical, 8)
+                
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .overlay(alignment: .leading) {
+                UnevenRoundedRectangle(
+                    cornerRadii: .init(
+                        topLeading: 0,
+                        bottomLeading: 0,
+                        bottomTrailing: 2,
+                        topTrailing: 2
+                    )
+                )
+                .fill(list.bgColor)
+                .frame(width: 4, height: 22)
+            }
             
-            Spacer(minLength: 8)
-            
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color(list.bgColor))
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(height: 64)
-        .background {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    cardShape.fill(
-                        isDark
-                        ? Color(.secondarySystemGroupedBackground)
-                        : Color.white
-                    )
-                    
-                    // Outer soft wave
-                    WaveShape(
-                        depth: geometry.size.width * 0.38,
-                        curvature: 25
-                    )
-                    .fill(list.bgColor.opacity(0.14))
-                    
-                    // Middle wave
-                    WaveShape(
-                        depth: geometry.size.width * 0.31,
-                        curvature: 23
-                    )
-                    .fill(list.bgColor.opacity(0.14))
-                    
-                    // Inner colored wave
-                    WaveShape(
-                        depth: geometry.size.width * 0.23,
-                        curvature: 20
-                    )
-                    .fill(list.bgColor.opacity(0.14))
+            LedgerStrip(color: list.bgColor) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if metrics.tasks > 0 {
+                        HStack(spacing: 8) {
+                            Text(metrics.summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            
+                            Spacer(minLength: 8)
+                            
+                            Text("\(metrics.done) of \(metrics.tasks) tasks done")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.primary)
+                        }
+                        
+                        LedgerProgress(fraction: metrics.fraction, color: list.bgColor)
+                    } else {
+                        Text(metrics.summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
         }
-        .overlay {
-            cardShape.strokeBorder(
-                list.bgColor.opacity(0.25),
-                lineWidth: 0.8
-            )
-        }
-        .clipShape(cardShape)
-        .shadow(
-            color: .black.opacity(0.12),
-            radius: 8,
-            x: 0,
-            y: 3
+        .listCardSurface(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+            color: list.bgColor
         )
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -591,7 +598,7 @@ struct ListInfo: View {
                 }
             }
         } else {
-            VStack(spacing: 2) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(list.listName)
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(3)
@@ -615,8 +622,6 @@ struct ListInfoSection: View {
     @Binding var currentSort: SortOption
     @Environment(Supabase.self) var db
     @Binding var showWhatsNewView: Bool
-    @AppStorage("lastSeenWhatsNewVersion") private var lastSeenVersion: Int = 0
-    @State var currentVersion: Int
     
     var body: some View {
         VStack(alignment: .leading) {
@@ -635,27 +640,14 @@ struct ListInfoSection: View {
                     )
                 
                 Spacer()
-                
-                Menu {
-                    Picker("Sort Lists", selection: $currentSort) {
-                        Label("Oldest", systemImage: "calendar").tag(SortOption.oldest)
-                        Label("Newest", systemImage: "calendar.badge.plus").tag(SortOption.newest)
-                        Label("A-Z", systemImage: "textformat.characters").tag(SortOption.alphabeticalAZ)
-                        Label("Z-A", systemImage: "textformat.characters").tag(SortOption.alphabeticalZA)
-                    }
-                } label: {
-                    Label("Sort", systemImage: "arrow.up.arrow.down.circle")
-                }
             }
             
-            if lastSeenVersion < currentVersion {
-                Button {
-                    showWhatsNewView = true
-                } label: {
-                    HStack {
-                        Image(systemName: "sparkles")
-                        Text("See what's new")
-                    }
+            Button {
+                showWhatsNewView = true
+            } label: {
+                HStack {
+                    Image(systemName: "sparkles")
+                    Text("See what's new")
                 }
             }
         }
@@ -717,10 +709,10 @@ struct PinnedListView: View {
     @Binding var alertMode: AlertMode
     @Binding var showAlert: Bool
     @Binding var searchText: String
-    
     var pinnedLists: [List] {
         db.pinnedLists(query: searchText)
     }
+    
     var body: some View {
         Group {
             if !pinnedLists.isEmpty {
@@ -809,81 +801,48 @@ struct PinnedHeaderView: View {
 
 // MARK: - Pinned Lists card
 struct PinnedListCard: View {
+    @Environment(Supabase.self) private var db
     let list: List
-    @Environment(\.colorScheme) private var colorScheme
-    private let cornerRadius: CGFloat = 13
-    private var cardShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: cornerRadius,
-            style: .continuous
+    var width: CGFloat = 150
+    private let shape = UnevenRoundedRectangle(
+        topLeadingRadius: 18,
+        bottomLeadingRadius: 18,
+        bottomTrailingRadius: 18,
+        topTrailingRadius: 8,
+        style: .circular
+    )
+    private var metrics: ListMetrics {
+        ListMetrics(
+            list: list,
+            collections: db.collections,
+            tasks: db.tasks,
+            notes: db.notes
         )
     }
-    private var isDark: Bool {
-        colorScheme == .dark
+    private var status: String {
+        if list.isDefault { return "Default list" }
+        if metrics.tasks == 0 { return "No tasks" }
+        return "\(metrics.done) of \(metrics.tasks) tasks done"
     }
     
     var body: some View {
-        HStack {
-            ListInfo(
-                list: list,
-                isPinnedList: true,
-                isRowView: false
-            )
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 48)
-        .fixedSize(horizontal: true, vertical: false)
-        .background {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    cardShape.fill(
-                        isDark
-                        ? Color(.secondarySystemGroupedBackground)
-                        : Color.white
-                    )
-                    
-                    // Outer soft wave
-                    WaveShape(
-                        depth: geometry.size.width * 0.38,
-                        curvature: geometry.size.height * 0.39
-                    )
-                    .fill(list.bgColor.opacity(0.14))
-                    
-                    // Middle wave
-                    WaveShape(
-                        depth: geometry.size.width * 0.31,
-                        curvature: geometry.size.height * 0.36
-                    )
-                    .fill(list.bgColor.opacity(0.14))
-                    
-                    // Inner colored wave
-                    WaveShape(
-                        depth: geometry.size.width * 0.23,
-                        curvature: geometry.size.height * 0.31
-                    )
-                    .fill(list.bgColor.opacity(0.14))
-                }
+        VStack(spacing: 0) {
+            ListCardTitle(name: list.listName, compact: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            
+            LedgerStrip(color: list.bgColor) {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             }
         }
-        .overlay {
-            cardShape.strokeBorder(
-                list.bgColor.opacity(0.25),
-                lineWidth: 0.8
-            )
-        }
-        .clipShape(cardShape)
-        .shadow(
-            color: .black.opacity(0.12),
-            radius: 6,
-            x: 0,
-            y: 2
-        )
+        .frame(width: width)
+        .listCardSurface(shape, color: list.bgColor)
+        .accessibilityElement(children: .combine)
     }
-}
-
-#Preview {
-    @Previewable @State var list: List = List(id: "", createdAt: Date(), listIcon: "", listName: "Test List", isDefault: false, bgColorHex: "", userId: "", isPinned: false)
-    
-    AllListsView()
-        .environment(Supabase())
 }

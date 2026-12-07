@@ -21,6 +21,7 @@ struct AddTaskView: View {
     @State var reminderDate: Date = Date().addingTimeInterval(60 * 60)
     @State var showAlert: Bool = false
     @State private var statusMessage = ""
+    @State private var showAIView: Bool = false
     @AppStorage("appAppearance") private var appearance: AppAppearance = .device
     
     var body: some View {
@@ -37,6 +38,10 @@ struct AddTaskView: View {
                                 .font(.title3.weight(.semibold))
                             
                             descriptionField
+                            
+                            AIGenerateButton(title: "Write with AI") {
+                                showAIView = true
+                            }
                         }
                         
                         Divider()
@@ -56,8 +61,12 @@ struct AddTaskView: View {
             .navigationTitle("Add Task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Text("Dismiss") }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button { createTask() } label: { Text("Create") }
@@ -70,6 +79,14 @@ struct AddTaskView: View {
             .onChange(of: dueDate) { _, _ in keepReminderWithinDueDay() }
             .onChange(of: addDueDate) { _, _ in keepReminderWithinDueDay() }
             .onChange(of: addReminder) { _, _ in keepReminderWithinDueDay() }
+            .sheet(isPresented: $showAIView) {
+                if #available(iOS 26.0, *) {
+                    CreateTaskAIView { generatedText in
+                        taskDescription += (taskDescription.isEmpty ? "" : "\n\n") + generatedText
+                    }
+                    .presentationDetents([.medium, .large])
+                }
+            }
         }
     }
     
@@ -82,10 +99,12 @@ struct AddTaskView: View {
                     .padding(.top, 8)
                     .padding(.leading, 5)
                     .allowsHitTesting(false)
+                    .font(.system(size: 13))
             }
             TextEditor(text: $taskDescription)
                 .scrollContentBackground(.hidden)
                 .foregroundStyle(.secondary)
+                .font(.system(size: 13))
         }
         .frame(minHeight: 70, idealHeight: 100, maxHeight: .infinity)
     }
@@ -114,8 +133,6 @@ struct AddTaskView: View {
     private var reminderRange: ClosedRange<Date> {
         let lower = Date()
         let upper = endOfDueDay ?? Date.distantFuture
-        // max() because a ClosedRange with its bounds the wrong way round
-        // crashes, which this screen could hit if it stays open past midnight.
         return lower...max(lower, upper)
     }
     
@@ -339,8 +356,3 @@ struct TaskForm: View {
         }
     }
 }
-
-//#Preview {
-//    AddTaskView()
-//        .environment(Supabase())
-//}

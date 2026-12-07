@@ -21,81 +21,80 @@ struct ListDetailView: View {
     
     var body: some View {
         NavigationStack {
-            ScrollView {
-                AllCollectionsView(list: list, currentSort: $currentSort, searchText: searchText)
-            }
-            .navigationTitle(list.listName)
-            .navigationBarTitleDisplayMode(.inline)
-            .background(appearance.backgroundColor ?? Color(.systemGroupedBackground))
-            .sheet(isPresented: $showAddTaskView) {
-                AddTaskView(list: list)
-                    .presentationDetents([.medium, .large])
-                    .interactiveDismissDisabled()
-            }
-            .sheet(isPresented: $showAddNoteView) {
-                AddNoteView(list: list)
-                    .presentationDetents([.medium, .large])
-                    .interactiveDismissDisabled()
-            }
-            .sheet(isPresented: $showAddCollectionView) {
-                AddCollectionView(list: list)
-                    .presentationDetents([.medium, .large])
-                    .interactiveDismissDisabled()
-            }
-            .sheet(isPresented: $showTaskInfoView) {
-                TaskInfoView()
-                    .presentationDetents([.medium])
-            }
-            .toolbar {
-                if !list.isDefault {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: {
-                            showTaskInfoView = true
-                        }) {
-                            Label("Task Info", systemImage: "i.circle")
+            AllCollectionsView(list: list, currentSort: $currentSort, searchText: searchText)
+                .navigationTitle(list.listName)
+                .navigationBarTitleDisplayMode(.inline)
+                .background(appearance.backgroundColor ?? Color(.systemGroupedBackground))
+                .sheet(isPresented: $showAddTaskView) {
+                    AddTaskView(list: list)
+                        .presentationDetents([.medium, .large])
+                        .interactiveDismissDisabled()
+                }
+                .sheet(isPresented: $showAddNoteView) {
+                    AddNoteView(list: list)
+                        .presentationDetents([.medium, .large])
+                        .interactiveDismissDisabled()
+                }
+                .sheet(isPresented: $showAddCollectionView) {
+                    AddCollectionView(list: list)
+                        .presentationDetents([.medium, .large])
+                        .interactiveDismissDisabled()
+                }
+                .sheet(isPresented: $showTaskInfoView) {
+                    InfoView()
+                        .presentationDetents([.medium])
+                }
+                .toolbar {
+                    if !list.isDefault {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(action: {
+                                showTaskInfoView = true
+                            }) {
+                                Label("Task Info", systemImage: "i.circle")
+                            }
                         }
-                    }
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Menu {
-                            Button(action: {
-                                showAddTaskView = true
-                            }) {
-                                Label("Add Task", systemImage: "pencil")
-                            }
-                            Button(action: {
-                                showAddNoteView = true
-                            }) {
-                                Label("Add Note", systemImage: "note.text")
-                            }
-                            Button(action: {
-                                showAddCollectionView = true
-                            }) {
-                                Label("Add Collection", systemImage: "folder")
-                            }
-                            Divider()
+                        ToolbarItem(placement: .navigationBarTrailing) {
                             Menu {
-                                Picker("Sort Collections", selection: $currentSort) {
-                                    ForEach(SortOption.allCases, id: \.self) { option in
-                                        Text(option.rawValue).tag(option)
+                                Button(action: {
+                                    showAddTaskView = true
+                                }) {
+                                    Label("Add Task", systemImage: "pencil")
+                                }
+                                Button(action: {
+                                    showAddNoteView = true
+                                }) {
+                                    Label("Add Note", systemImage: "note.text")
+                                }
+                                Button(action: {
+                                    showAddCollectionView = true
+                                }) {
+                                    Label("Add Collection", systemImage: "folder")
+                                }
+                                Divider()
+                                Menu {
+                                    Picker("Sort Collections", selection: $currentSort) {
+                                        ForEach(SortOption.allCases, id: \.self) { option in
+                                            Text(option.rawValue).tag(option)
+                                        }
                                     }
+                                } label: {
+                                    Label("Sort by", systemImage: "arrow.up.arrow.down")
                                 }
                             } label: {
-                                Label("Sort by", systemImage: "arrow.up.arrow.down")
+                                Image(systemName: "ellipsis.circle")
                             }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
                         }
                     }
                 }
-            }
-            .searchable(text: $searchText, prompt: "Search tasks & notes")
+                .searchable(text: $searchText, prompt: "Search tasks & notes")
         }
     }
 }
 
-// MARK: - Collection view
+// MARK: - Collections
 struct AllCollectionsView: View {
     @Environment(Supabase.self) var db
+    @AppStorage("collectionDisplayStyle") private var collectionStyle: CollectionDisplayStyle = .expandable
     let list: List
     @State var showUpdateCollection: Bool = false
     @State var showAlert: Bool = false
@@ -105,23 +104,17 @@ struct AllCollectionsView: View {
     @Binding var currentSort: SortOption
     let searchText: String
     
-    // Filter by List ID and Search Content
     var filteredCollections: [Collection] {
         let base = db.collections.filter { collection in
-            // Show collections for current list
             guard collection.listID == list.id else { return false }
-            
-            // If search is empty, show all collections in this list
             if searchText.isEmpty { return true }
             
-            // Check if any Task inside this collection matches the search
             let hasMatchingTasks = db.tasks.contains { task in
                 task.collectionID == collection.id &&
                 task.text.localizedCaseInsensitiveContains(searchText) &&
                 !task.isCompleted
             }
             
-            // Check if any Note inside this collection matches the search
             let hasMatchingNotes = db.notes.contains { note in
                 note.collectionID == collection.id &&
                 note.title.localizedCaseInsensitiveContains(searchText)
@@ -130,7 +123,6 @@ struct AllCollectionsView: View {
             return hasMatchingTasks || hasMatchingNotes
         }
         
-        // Sort the filtered results
         switch currentSort {
         case .oldest:
             return base.sorted { $0.createdAt < $1.createdAt }
@@ -152,49 +144,12 @@ struct AllCollectionsView: View {
     }
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Hold items for more options", systemImage: "lightbulb.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal)
-            .padding(.top, 8)
-            
-            if filteredCollections.isEmpty {
-                ContentUnavailableView(
-                    "No Collections",
-                    systemImage: "folder.badge.plus",
-                    description: Text("Add a collection to organize your tasks.")
-                )
-                .padding(.top, 40)
-            } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(filteredCollections) { collection in
-                        CollectionView(collection: collection, searchText: searchText)
-                            .id("\(collection.id)-\(collection.collectionName)")
-                            .padding(.vertical, 4)
-                            .contextMenu {
-                                if collection.collectionName.lowercased() != "general" {
-                                    Button {
-                                        selectedCollectionToUpdate = collection
-                                        showUpdateCollection = true
-                                    } label: {
-                                        Label("Update Collection", systemImage: "pencil")
-                                    }
-                                    
-                                    Button(role: .destructive) {
-                                        selectedCollectionToDelete = collection
-                                        alertMode = .delete
-                                        showAlert = true
-                                    } label: {
-                                        Label("Delete Collection", systemImage: "trash")
-                                    }
-                                }
-                            }
-                    }
-                }
+        Group {
+            switch collectionStyle {
+            case .expandable:
+                expandableLayout
+            case .carousel:
+                carouselLayout
             }
         }
         .alert(alertTitle, isPresented: $showAlert) {
@@ -213,6 +168,94 @@ struct AllCollectionsView: View {
             UpdateCollectionView(collection: collection)
                 .presentationDetents([.medium])
                 .interactiveDismissDisabled()
+        }
+    }
+    
+    private var expandableLayout: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                hintLabel
+                
+                if filteredCollections.isEmpty {
+                    emptyState
+                        .padding(.top, 40)
+                } else {
+                    LazyVStack(spacing: 0) {
+                        ForEach(filteredCollections) { collection in
+                            CollectionView(collection: collection, searchText: searchText)
+                                .id("\(collection.id)-\(collection.collectionName)")
+                                .padding(.vertical, 4)
+                                .contextMenu { collectionContextMenu(collection) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    private var carouselLayout: some View {
+        GeometryReader { geometry in
+            let columnWidth = max(260, geometry.size.width - 48)
+            
+            VStack(alignment: .leading, spacing: 12) {
+                hintLabel
+                
+                if filteredCollections.isEmpty {
+                    emptyState
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(filteredCollections) { collection in
+                                CollectionColumnView(collection: collection, searchText: searchText)
+                                    .frame(width: columnWidth, height: max(0, geometry.size.height - 50))
+                                    .contextMenu { collectionContextMenu(collection) }
+                            }
+                        }
+                        .scrollTargetLayout()
+                        .padding(.horizontal, 16)
+                    }
+                    .scrollTargetBehavior(.viewAligned)
+                    .scrollIndicators(.hidden)
+                }
+            }
+        }
+    }
+    
+    private var hintLabel: some View {
+        Label("Hold items for more options", systemImage: "lightbulb.fill")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.top, 8)
+    }
+    
+    private var emptyState: some View {
+        ContentUnavailableView(
+            "No Collections",
+            systemImage: "folder.badge.plus",
+            description: Text("Add a collection to organize your tasks.")
+        )
+    }
+    
+    @ViewBuilder
+    private func collectionContextMenu(_ collection: Collection) -> some View {
+        if collection.collectionName.lowercased() != "general" {
+            Button {
+                selectedCollectionToUpdate = collection
+                showUpdateCollection = true
+            } label: {
+                Label("Update Collection", systemImage: "pencil")
+            }
+            
+            Button(role: .destructive) {
+                selectedCollectionToDelete = collection
+                alertMode = .delete
+                showAlert = true
+            } label: {
+                Label("Delete Collection", systemImage: "trash")
+            }
         }
     }
     
@@ -899,7 +942,7 @@ struct NoteView: View {
     }
 }
 
-// MARK: - Note outline with the bottom-right corner cut off
+// MARK: - Note outline
 struct FoldedNoteShape: Shape {
     var cornerRadius: CGFloat
     var foldSize: CGFloat
@@ -942,7 +985,7 @@ struct FoldedNoteShape: Shape {
     }
 }
 
-// MARK: - The flap that is folded over the cut corner
+// MARK: - Note shape
 struct FoldFlapShape: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
@@ -954,7 +997,80 @@ struct FoldFlapShape: Shape {
     }
 }
 
-//#Preview {
-//    NoteView()
-//        .environment(Supabase())
-//}
+// MARK: - Horizontally scrolling collection column
+struct CollectionColumnView: View {
+    @Environment(Supabase.self) private var db
+    @Environment(\.colorScheme) private var colorScheme
+    let collection: Collection
+    let searchText: String
+    @State private var selectedTab = 0
+    private var taskCount: Int {
+        db.tasks.filter {
+            $0.collectionID == collection.id && !$0.isCompleted && !$0.isDeleted
+        }.count
+    }
+    private var noteCount: Int {
+        db.notes.filter {
+            $0.collectionID == collection.id && !$0.isDeleted
+        }.count
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(collection.collectionName)
+                        .font(.title3.weight(.bold))
+                        .lineLimit(2)
+                    Text("\(taskCount) Tasks · \(noteCount) Notes")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "folder.fill")
+                    .foregroundStyle(collection.bgColor)
+            }
+            .padding(16)
+            
+            HStack(spacing: 20) {
+                ForEach(0..<2, id: \.self) { tab in
+                    Button {
+                        selectedTab = tab
+                    } label: {
+                        VStack(spacing: 7) {
+                            Text(tab == 0 ? "Tasks" : "Notes")
+                                .font(.subheadline.weight(selectedTab == tab ? .semibold : .regular))
+                                .foregroundStyle(selectedTab == tab ? .primary : .secondary)
+                            Capsule()
+                                .fill(selectedTab == tab ? collection.bgColor : .clear)
+                                .frame(height: 3)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            
+            Divider()
+            
+            ZStack {
+                TaskListView(collection: collection, searchText: searchText)
+                    .opacity(selectedTab == 0 ? 1 : 0)
+                    .allowsHitTesting(selectedTab == 0)
+                    .accessibilityHidden(selectedTab != 0)
+                
+                NoteListView(collection: collection, searchText: searchText)
+                    .opacity(selectedTab == 1 ? 1 : 0)
+                    .allowsHitTesting(selectedTab == 1)
+                    .accessibilityHidden(selectedTab != 1)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(collection.bgColor.opacity(0.22), lineWidth: 1)
+        }
+    }
+}

@@ -17,54 +17,65 @@ struct AddNoteView: View {
     @State private var isPinned: Bool = false
     @State private var selectedColorHex: String = ""
     @State private var showAlert: Bool = false
+    @State private var showAIView: Bool = false
     @AppStorage("appAppearance") private var appearance: AppAppearance = .device
     
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    header
-                    
-                    Divider()
-                    
-                    VStack(alignment: .leading, spacing: 12) {
-                        TextField("Note title", text: $noteTitle)
-                            .font(.title3.weight(.semibold))
+            GeometryReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        header
                         
-                        TextField("Description (optional)", text: $noteDescription, axis: .vertical)
-                            .lineLimit(3...5)
-                            .foregroundStyle(.secondary)
-                    }
-                    
-                    Divider()
-                    
-                    VStack(alignment: .leading, spacing: 8) {
-                        ColorInputView(selectedColorHex: $selectedColorHex)
+                        Divider()
                         
-                        Text("If no color is selected, the Note will use its Collection's colour by default.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    
-                    Divider()
-                    
-                    VStack(alignment: .leading, spacing: 14) {
-                        TaskOrganisationRow(list: list, selectedCollectionID: $selectedCollectionID)
-                        
-                        Toggle(isOn: $isPinned) {
-                            Label("Pin Note", systemImage: isPinned ? "pin.fill" : "pin")
+                        VStack(alignment: .leading, spacing: 12) {
+                            TextField("Note title", text: $noteTitle)
+                                .font(.title3.weight(.semibold))
+                            
+                            descriptionField
+                            
+                            AIGenerateButton(title: "Write with AI") {
+                                showAIView = true
+                            }
                         }
-                        .tint(.orange)
+                        
+                        Divider()
+                        
+                        VStack(alignment: .leading, spacing: 8) {
+                            ColorInputView(selectedColorHex: $selectedColorHex)
+                            
+                            Text("If no color is selected, the Note will use its Collection's colour by default.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        
+                        Divider()
+                        
+                        VStack(alignment: .leading, spacing: 14) {
+                            TaskOrganisationRow(list: list, selectedCollectionID: $selectedCollectionID)
+                            
+                            Toggle(isOn: $isPinned) {
+                                Label("Pin Note", systemImage: isPinned ? "pin.fill" : "pin")
+                            }
+                            .tint(.orange)
+                        }
                     }
+                    .padding(20)
+                    .frame(minHeight: proxy.size.height)
                 }
-                .padding(20)
+                .scrollDismissesKeyboard(.interactively)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("New Note")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Dismiss") { dismiss() }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { createNote() }
@@ -75,6 +86,14 @@ struct AddNoteView: View {
                 Alert(title: Text(db.alertTitle), message: Text(db.alertMessage), dismissButton: .default(Text("OK")))
             }
             .background(appearance.backgroundColor ?? Color(.systemGroupedBackground))
+            .sheet(isPresented: $showAIView) {
+                if #available(iOS 26.0, *) {
+                    CreateNoteAIView { generatedText in
+                        noteDescription += (noteDescription.isEmpty ? "" : "\n\n") + generatedText
+                    }
+                    .presentationDetents([.medium, .large])
+                }
+            }
         }
     }
 
@@ -87,6 +106,23 @@ struct AddNoteView: View {
                 .foregroundStyle(.yellow)
             Spacer()
         }
+    }
+    
+    // MARK: - Description field
+    private var descriptionField: some View {
+        ZStack(alignment: .topLeading) {
+            if noteDescription.isEmpty {
+                Text("Description (optional)")
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 8)
+                    .padding(.leading, 5)
+                    .allowsHitTesting(false)
+            }
+            TextEditor(text: $noteDescription)
+                .scrollContentBackground(.hidden)
+                .foregroundStyle(.secondary)
+        }
+        .frame(minHeight: 100, idealHeight: 120, maxHeight: .infinity)
     }
     
     // MARK: - Create Note
@@ -130,10 +166,4 @@ struct AddNoteView: View {
             }
         }
     }
-}
-
-#Preview {
-    @Previewable @State var lists = List(id: UUID().uuidString, createdAt: Date(), listIcon: "calendar", listName: "Today", isDefault: true, bgColorHex: "#87CEEB", userId: "", isPinned: false)
-    AddNoteView(list: lists)
-        .environment(Supabase())
 }

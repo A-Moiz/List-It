@@ -34,7 +34,6 @@ struct List: Codable, Identifiable, Hashable {
         case isPinned = "is_pinned"
         case userId = "user_id"
     }
-    // Hashable conformance for NavigationStack destinations
     static func == (lhs: List, rhs: List) -> Bool {
         lhs.id == rhs.id
     }

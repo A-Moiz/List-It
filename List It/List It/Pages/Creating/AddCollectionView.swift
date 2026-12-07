@@ -58,8 +58,12 @@ struct AddCollectionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .background(list.bgColor.opacity(0.08))
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Dismiss") { dismiss() }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { createCollection() }

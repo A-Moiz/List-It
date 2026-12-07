@@ -13,7 +13,6 @@ struct CompletedView: View {
     @State private var showAlert: Bool = false
     @State private var selectedListID: String? = nil
     @AppStorage("appAppearance") private var appearance: AppAppearance = .device
-    
     private var groupedTasks: [(date: Date, tasks: [ToDoTask])] {
         /// 1. Get base completed tasks
         var completed = db.tasks.filter { $0.isCompleted }
@@ -49,14 +48,12 @@ struct CompletedView: View {
             (date: date, tasks: dictionary[date] ?? [])
         }
     }
-    
     private var completionPercentage: Double {
         let activeTasks = db.tasks.filter { !$0.isDeleted }
         guard !activeTasks.isEmpty else { return 0.0 }
         let completedTasks = activeTasks.filter { $0.isCompleted }
         return (Double(completedTasks.count) / Double(activeTasks.count)) * 100
     }
-    
     private var selectedListTitle: String {
         guard let selectedListID else { return "All Lists" }
         return db.lists.first(where: { $0.id == selectedListID })?.listName ?? "All Lists"
@@ -172,7 +169,7 @@ struct CompletedView: View {
             
             Text("\(group.tasks.count) completed")
                 .font(.footnote)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
             
             Spacer()
         }
@@ -256,15 +253,15 @@ struct TimelineView: View {
                     }
                 }
                 
-                HStack(spacing: 8) {
+                HStack(spacing: 3) {
                     Text(parentList?.listName ?? "General")
                         .foregroundStyle(.secondary)
                     
                     if let collectionName = parentCollection?.collectionName {
                         Text("/")
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                         Text(collectionName)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .font(.footnote)

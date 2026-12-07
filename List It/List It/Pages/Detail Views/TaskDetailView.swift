@@ -6,11 +6,15 @@
 //
 
 import SwiftUI
+import MarkdownUI
 
 struct TaskDetailView: View {
     @Environment(Supabase.self) var db
     @Environment(\.dismiss) var dismiss
+    @Environment(\.colorScheme) var colorScheme
     var task: ToDoTask
+    @available(iOS 26.0, *)
+    @State private var manager = FoundationModelManager()
     @State private var editedText: String = ""
     @State private var editedDescription: String = ""
     @State private var editedDueDate: Date = Date()
@@ -24,6 +28,9 @@ struct TaskDetailView: View {
     @State var showAlert: Bool = false
     @State private var alertMode: AlertMode = .error
     @State private var statusMessage = ""
+    @State private var showCalendarSheet = false
+    @State private var isMarkdownPreviewEnabled: Bool = false
+    @State private var activeAIMode: AIFeatureMode? = nil
     private var collection: Collection? {
         db.collections.first(where: { $0.id == task.collectionID })
     }
@@ -42,6 +49,10 @@ struct TaskDetailView: View {
                 else { return false }
         return endOfDueDay <= Date()
     }
+    private let buttonColumns = [
+        GridItem(.flexible(), spacing: 10),
+        GridItem(.flexible(), spacing: 10)
+    ]
     
     var body: some View {
         NavigationStack {
@@ -53,7 +64,23 @@ struct TaskDetailView: View {
                         
                         Divider()
                         
-                        descriptionField
+                        VStack(alignment: .leading, spacing: 8) {
+                            DescriptionModeSwitcher(
+                                isPreview: $isMarkdownPreviewEnabled,
+                                accent: collection?.bgColor ?? Color.orange
+                            )
+                            
+                            if isMarkdownPreviewEnabled {
+                                markdownPreviewView
+                            } else {
+                                descriptionField
+                            }
+                            
+                            if #available(iOS 26.0, *) {
+                                AIMenuView(activeAIMode: $activeAIMode, editedDescription: $editedDescription)
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                            }
+                        }
                         
                         Divider()
                         
@@ -61,7 +88,7 @@ struct TaskDetailView: View {
                         
                         Divider()
                         
-                        actionsRow
+                        actionsGrid
                     }
                     .padding(20)
                     .frame(minHeight: proxy.size.height)
@@ -88,8 +115,12 @@ struct TaskDetailView: View {
             .onChange(of: hasDueDate) { _, _ in keepReminderWithinDueDay() }
             .onChange(of: hasReminder) { _, _ in keepReminderWithinDueDay() }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Dismiss") { dismiss() }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { saveChanges() }
@@ -108,7 +139,38 @@ struct TaskDetailView: View {
             } message: {
                 Text(alertMessage)
             }
+            .sheet(item: $activeAIMode) { mode in
+                if #available(iOS 26.0, *) {
+                    DescriptionTransformView(
+                        initialDescription: editedDescription,
+                        mode: mode,
+                        onApply: { newText in
+                            editedDescription = newText
+                        }
+                    )
+                    .presentationDetents([.medium, .large])
+                }
+            }
         }
+    }
+    
+    // MARK: - Markdown section
+    private var markdownPreviewView: some View {
+        Group {
+            if editedDescription.isEmpty {
+                Text("Nothing to preview")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            } else {
+                Markdown(editedDescription)
+                    .markdownTextStyle(\.text) {
+                        FontSize(13)
+                    }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 70, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.top, 8)
+        .padding(.leading, 5)
     }
     
     // MARK: - Description
@@ -120,9 +182,11 @@ struct TaskDetailView: View {
                     .padding(.top, 8)
                     .padding(.leading, 5)
                     .allowsHitTesting(false)
+                    .font(.system(size: 13))
             }
             TextEditor(text: $editedDescription)
                 .scrollContentBackground(.hidden)
+                .font(.system(size: 13))
         }
         .frame(minHeight: 70, idealHeight: 100, maxHeight: .infinity)
     }
@@ -289,40 +353,64 @@ struct TaskDetailView: View {
     }
     
     // MARK: - Actions
-    private var actionsRow: some View {
-        HStack(spacing: 10) {
-            Button {
-                withAnimation {
-                    isPinned.toggle()
+    private var actionsGrid: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation {
+                        isPinned.toggle()
+                    }
+                } label: {
+                    Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.fill" : "pin")
+                        .symbolEffect(.bounce, value: isPinned)
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(colorScheme == .dark ? .white : .black)
                 }
-            } label: {
-                Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.fill" : "pin")
-                    .symbolEffect(.bounce, value: isPinned)
-                    .font(.subheadline)
+                .buttonStyle(.bordered)
+                .tint(.orange)
+                
+                Button {
+                    showCalendarSheet = true
+                } label: {
+                    Label("Calendar", systemImage: "calendar.badge.plus")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(colorScheme == .dark ? .white : .black)
+                }
+                .buttonStyle(.bordered)
+                .tint(.blue)
+                
+                Button {
+                    alertMode = .delete
+                    showAlert = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(colorScheme == .dark ? .white : .black)
+                }
+                .buttonStyle(.bordered)
+                .tint(.red)
             }
-            .buttonStyle(.bordered)
-            .tint(.orange)
-            
-            Button {
-                alertMode = .delete
-                showAlert = true
-            } label: {
-                Label("Delete", systemImage: "trash")
-                    .font(.subheadline)
-            }
-            .buttonStyle(.bordered)
-            .tint(.red)
-            
-            Spacer()
             
             Button {
                 completeTask()
             } label: {
-                Label("Complete", systemImage: "checkmark.circle.fill")
-                    .fontWeight(.semibold)
+                Label("Complete Task", systemImage: "checkmark.circle.fill")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(colorScheme == .dark ? .white : .black)
             }
             .buttonStyle(.borderedProminent)
-            .tint(collection?.bgColor ?? .blue)
+            .tint(.green)
+            .shadow(color: (collection?.bgColor ?? .blue).opacity(0.25), radius: 8, x: 0, y: 4)
+        }
+        .sheet(isPresented: $showCalendarSheet) {
+            CalendarEventEditView(
+                title: editedText,
+                notes: editedDescription
+            )
         }
     }
     
@@ -451,8 +539,3 @@ struct TaskDetailView: View {
         }
     }
 }
-
-//#Preview {
-//    TaskDetailView()
-//        .environment(Supabase())
-//}

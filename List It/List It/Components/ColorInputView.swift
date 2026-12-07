@@ -13,7 +13,7 @@ struct ColorInputView: View {
     
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Color")
+            Text("Colour")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             
@@ -80,9 +80,4 @@ struct ColorSelectionButton: View {
         .buttonStyle(.plain)
         .animation(.easeOut(duration: 0.15), value: isSelected)
     }
-}
-
-#Preview {
-    @Previewable @State var text: String = ""
-    ColorInputView(selectedColorHex: $text)
 }
